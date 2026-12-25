@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ProfitMiner – Linux Multi-Coin Mining Manager</title>
+  <meta name="description" content="Linux Multi-Coin Krypto-Mining Manager für NVIDIA, AMD und CPU mit Auto-Profit-Switch, Multi-Coin-Rotation und 15 unterstützten Coins." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">PM</div>
+        <div>
+          <h1 class="brand-title">ProfitMiner</h1>
+          <p class="brand-subtitle">Linux Multi-Coin Miner · 15 Coins · NVIDIA / AMD / CPU</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <div id="state-indicator" class="state-chip state-stopped" role="status" aria-live="polite">
+          <span class="state-dot"></span>
+          <span id="state-label">Gestoppt</span>
+        </div>
+
+        <label class="mode-switch" title="Im Trockenlauf werden Coin-Wechsel und Erträge ohne echten Miner-Start getestet">
+          <input type="checkbox" id="toggle-dry-run" />
+          <span class="mode-track"></span>
+          <span id="mode-label" class="mode-text">Trockenlauf</span>
+        </label>
+
+        <button id="btn-rotate-next" class="btn btn-secondary" type="button" title="Sofort zum nächsten aktivierten Coin wechseln">Nächster Coin</button>
+        <button id="btn-refresh" class="btn btn-secondary" type="button">Kurse aktualisieren</button>
+        <button id="btn-start-stop" class="btn btn-primary" type="button">Mining starten</button>
+      </div>
+    </header>
+
+    <section id="decision-banner" class="decision-banner" aria-live="polite">
+      <div class="decision-main">
+        <span class="decision-tag" id="decision-tag">Status</span>
+        <p id="decision-text">Initialisiere Hardware-Erkennung und Live-Kurse…</p>
+      </div>
+      <div class="decision-meta">
+        <span id="payout-badge" class="meta-item">Auszahlung: –</span>
+        <span id="market-source-badge" class="meta-item">Marktdaten: –</span>
+        <span id="strategy-badge" class="meta-item">Strategie: –</span>
+      </div>
+    </section>
+
+    <section class="kpi-grid" aria-label="Kennzahlen">
+      <article class="kpi-card">
+        <div class="kpi-label">Erwarteter Ertrag</div>
+        <div id="kpi-net-day" class="kpi-value mono">0,00 €<span class="kpi-unit">/Tag</span></div>
+        <div id="kpi-net-month" class="kpi-sub mono">0,00 €/Monat</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Geschürfte Coins</div>
+        <div id="kpi-coins-day" class="kpi-value mono">0,00</div>
+        <div id="kpi-coin-price" class="kpi-sub mono">Kurs: – € · nach Pool-/Dev-Fee</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Aktiver Coin &amp; Hashrate</div>
+        <div id="kpi-active-coin" class="kpi-value">–</div>
+        <div id="kpi-hashrate" class="kpi-sub mono">Bereit · kein Prozess aktiv</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Temperatur &amp; Schutz</div>
+        <div id="kpi-temp-main" class="kpi-value mono">– °C</div>
+        <div id="kpi-temp-sub" class="kpi-sub mono">Limit: 80 °C GPU / 85 °C CPU</div>
+      </article>
+    </section>
+
+    <nav class="tab-bar" role="tablist" aria-label="Ansichten">
+      <button id="tab-btn-overview" class="tab-btn active" role="tab" aria-selected="true" data-tab="overview" type="button">
+        Multi-Coin Übersicht &amp; Hardware
+      </button>
+      <button id="tab-btn-config" class="tab-btn" role="tab" aria-selected="false" data-tab="config" type="button">
+        BTC/ETH Auszahlung, Strategie &amp; Wallets
+      </button>
+      <button id="tab-btn-console" class="tab-btn" role="tab" aria-selected="false" data-tab="console" type="button">
+        Miner-Engines &amp; Konsole
+      </button>
+    </nav>
+
+    <main>
+      <!-- TAB 1: OVERVIEW -->
+      <section id="tab-overview" class="tab-panel active">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Live-Ertrags-Rangliste (15 Coins)</h2>
+              <p class="panel-desc">Alle Coins sortiert nach höchstem Live-Ertrag (nach Pool- &amp; Miner-Fee). Sperre einzelne Coins oder fixiere deinen Favoriten.</p>
+            </div>
+            <div class="inline-controls">
+              <label class="compact-field">
+                <span>Mining-Strategie</span>
+                <select id="select-strategy" class="input-select">
+                  <option value="max_profit">Max. Gewinn (Auto-Switch)</option>
+                  <option value="rotate">Multi-Coin Rotation</option>
+                </select>
+              </label>
+              <label class="compact-field" id="rotation-interval-wrap">
+                <span>Wechsel (Min.)</span>
+                <input id="quick-rotation-min" class="input-number small" type="number" min="1" max="1440" value="60" />
+              </label>
+              <label class="compact-field">
+                <span>GPU-Profil</span>
+                <select id="select-gpu-profile" class="input-select"></select>
+              </label>
+              <label class="compact-field" id="gpu-count-wrap">
+                <span>Anzahl</span>
+                <input id="input-gpu-count" class="input-number small" type="number" min="1" max="16" value="1" />
+              </label>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="coin-table">
+              <thead>
+                <tr>
+                  <th>Coin</th>
+                  <th>Algo</th>
+                  <th>Miner</th>
+                  <th class="num">Hashrate</th>
+                  <th class="num">Coins / Tag</th>
+                  <th class="num">Kurs (€)</th>
+                  <th class="num">Ertrag / Tag</th>
+                  <th class="num">Ertrag / Monat</th>
+                  <th class="actions-col">Steuerung</th>
+                </tr>
+              </thead>
+              <tbody id="coin-table-body">
+                <tr><td colspan="9" class="empty-cell">Lade Live-Ertragsdaten…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Erkannte Linux-Hardware</h2>
+                <p class="panel-desc">Live-Sensoren über <code>nvidia-smi</code>, <code>rocm-smi</code> / sysfs und Linux-CPU-Telemetrie.</p>
+              </div>
+            </div>
+            <div id="hardware-list" class="hardware-list"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Ertrags-Verlauf (€/Tag)</h2>
+                <p class="panel-desc">Aufgezeichnete Live-Erträge aus der lokalen SQLite-Datenbank.</p>
+              </div>
+            </div>
+            <div id="history-chart-wrap" class="chart-wrap">
+              <svg id="history-chart" viewBox="0 0 560 210" preserveAspectRatio="none" aria-label="Ertragsverlauf"></svg>
+              <div id="chart-legend" class="chart-legend">
+                <span><i class="legend-swatch swatch-net"></i>Ertrag nach Gebühren (€/Tag)</span>
+                <span><i class="legend-swatch swatch-gross"></i>Brutto-Ertrag (€/Tag)</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: CONFIG & WALLETS -->
+      <section id="tab-config" class="tab-panel">
+        <form id="config-form" class="config-layout">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Live-Auszahlung auf dein BTC- oder ETH-Konto</h2>
+                <p class="panel-desc">Alle geschürften GPU-/CPU-Erträge werden automatisch in BTC oder ETH umgewandelt und auf dein angegebenes Konto ausgezahlt.</p>
+              </div>
+              <button id="btn-save-config" class="btn btn-primary" type="submit">Einstellungen speichern</button>
+            </div>
+
+            <div class="form-grid">
+              <label class="field">
+                <span>Auszahlungs-Zielkonto</span>
+                <select id="cfg-payout-mode" class="input-select">
+                  <option value="btc">Bitcoin (BTC) Auto-Auszahlung</option>
+                  <option value="eth">Ethereum (ETH) Auto-Auszahlung</option>
+                  <option value="native">Eigene Coin-Wallets (15 Wallets)</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Auto-Exchange Pool</span>
+                <select id="cfg-payout-provider" class="input-select">
+                  <option value="unmineable">unMineable (BTC &amp; ETH)</option>
+                  <option value="2miners">2Miners Auto-BTC</option>
+                  <option value="nicehash">NiceHash (BTC)</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Deine BTC-Wallet-Adresse (bc1... / 1... / 3...)</span>
+                <input id="cfg-btc-wallet" type="text" placeholder="bc1q..." maxlength="120" />
+              </label>
+
+              <label class="field">
+                <span>Deine ETH-Wallet-Adresse (0x...)</span>
+                <input id="cfg-eth-wallet" type="text" placeholder="0x..." maxlength="120" />
+              </label>
+            </div>
+
+            <div id="payout-validation-msg" class="panel-desc" style="margin-top: 10px;"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Multi-Coin Strategie &amp; Hardware-Schutz</h2>
+                <p class="panel-desc">Wähle zwischen automatischem Maximal-Ertrag oder zeitgesteuerter Rotation durch mehrere Coins.</p>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <label class="field">
+                <span>Mining-Strategie</span>
+                <select id="cfg-strategy" class="input-select">
+                  <option value="max_profit">Max. Gewinn (Auto-Switch)</option>
+                  <option value="rotate">Multi-Coin Rotation</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Rotations-Intervall (Minuten)</span>
+                <input id="cfg-rotation-min" type="number" step="5" min="1" max="1440" required />
+              </label>
+
+              <label class="field">
+                <span>Wechsel-Hysterese (Mindestvorteil %)</span>
+                <input id="cfg-margin" type="number" step="1" min="0" max="50" required />
+              </label>
+
+              <label class="field">
+                <span>Mindestlaufzeit vor Wechsel (Sek.)</span>
+                <input id="cfg-dwell" type="number" step="30" min="30" max="7200" required />
+              </label>
+
+              <label class="field">
+                <span>Max. GPU-Temperatur (°C)</span>
+                <input id="cfg-max-gpu-temp" type="number" step="1" min="50" max="92" required />
+              </label>
+
+              <label class="field">
+                <span>Max. CPU-Temperatur (°C)</span>
+                <input id="cfg-max-cpu-temp" type="number" step="1" min="55" max="95" required />
+              </label>
+
+              <label class="field">
+                <span>Worker-Name (Rig-ID)</span>
+                <input id="cfg-worker" type="text" maxlength="60" required />
+              </label>
+
+              <label class="field">
+                <span>Aktualisierungs-Intervall (Sek.)</span>
+                <input id="cfg-refresh-sec" type="number" step="15" min="15" max="600" required />
+              </label>
+            </div>
+
+            <div class="checkbox-grid">
+              <label class="check-item">
+                <input id="cfg-enable-gpu" type="checkbox" />
+                <span>GPU-Mining aktivieren (NVIDIA / AMD)</span>
+              </label>
+              <label class="check-item">
+                <input id="cfg-enable-cpu" type="checkbox" />
+                <span>CPU-Mining einbeziehen (RandomX: XMR / ZEPH)</span>
+              </label>
+              <label class="check-item">
+                <input id="cfg-auto-switch" type="checkbox" />
+                <span>Automatisches Coin-Switching aktiv</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Alternative Einzel-Wallets &amp; Pools (nur für Modus „Eigene Coin-Wallets“)</h2>
+                <p class="panel-desc">Im BTC- oder ETH-Auto-Auszahlungsmodus musst du hier nichts eintragen – deine BTC- oder ETH-Adresse oben genügt für alle Algorithmen.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table compact">
+                <thead>
+                  <tr>
+                    <th>Coin</th>
+                    <th>Algorithmus</th>
+                    <th>Deine Wallet-Adresse</th>
+                    <th>Pool-Endpoint (Stratum)</th>
+                    <th class="num">Pool-Fee %</th>
+                  </tr>
+                </thead>
+                <tbody id="wallets-table-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <!-- TAB 3: MINERS & CONSOLE -->
+      <section id="tab-console" class="tab-panel">
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Installierte Miner-Engines</h2>
+              <p class="panel-desc">
+                ProfitMiner startet auf deinem Linux-PC automatisch die passende Engine pro Algorithmus.
+                Fehlende Binaries installierst du lokal mit <code>./scripts/install_miners.sh</code>.
+              </p>
+            </div>
+          </div>
+          <div id="miners-grid" class="miners-grid"></div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Live-Miner-Konsole</h2>
+                <p class="panel-desc" id="command-preview-text">Kein aktiver Startbefehl.</p>
+              </div>
+            </div>
+            <pre id="console-output" class="console-box">Noch keine Konsolenausgabe…</pre>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Wechsel- &amp; Schutz-Protokoll</h2>
+                <p class="panel-desc">Alle automatischen Coin-Wechsel, Rotationen und Temperatur-Events.</p>
+              </div>
+            </div>
+            <div id="events-list" class="events-list"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

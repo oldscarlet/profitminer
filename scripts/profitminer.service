@@ -1,0 +1,14 @@
+[Unit]
+Description=ProfitMiner Linux Profit-Switching Crypto Mining Manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/profitminer
+ExecStart=/usr/bin/python3 -m profitminer --host 127.0.0.1 --port 8765 --autostart
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

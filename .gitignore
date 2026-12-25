@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+data/
+bin/
+config.json
+.pytest_cache/
