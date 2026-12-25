@@ -827,6 +827,121 @@ code {
 .event-error .event-cat { color: var(--danger); }
 .event-info .event-cat { color: var(--accent-primary); }
 
+/* Live Wallet Balances */
+.wallet-live-panel {
+  margin-top: 16px;
+  margin-bottom: 0;
+}
+
+.wallet-card {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wallet-card.wallet-active-payout {
+  border-color: rgba(56, 189, 248, 0.38);
+}
+
+.wallet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wallet-title {
+  font-weight: 700;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wallet-eur-total {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 16px;
+}
+
+.wallet-addr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 6px 9px;
+}
+
+.wallet-addr-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+  flex: 1 1 180px;
+}
+
+.wallet-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wallet-link {
+  color: var(--accent-primary);
+  text-decoration: none;
+  font-size: 11px;
+  font-family: var(--font-sans);
+  font-weight: 600;
+}
+
+.wallet-link:hover {
+  text-decoration: underline;
+}
+
+.wallet-stats-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wallet-stat-box {
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.wallet-stat-label {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.wallet-stat-val {
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.wallet-stat-sub {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 /* Toast */
 .toast {
   position: fixed;
@@ -858,5 +973,5 @@ code {
 
 @media (max-width: 680px) {
   .app-shell { padding: 14px 14px 36px; }
-  .kpi-grid, .form-grid, .checkbox-grid, .miners-grid { grid-template-columns: 1fr; }
+  .kpi-grid, .form-grid, .checkbox-grid, .miners-grid, .wallet-stats-row { grid-template-columns: 1fr; }
 }

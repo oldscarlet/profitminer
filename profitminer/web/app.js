@@ -443,9 +443,123 @@
     }
   }
 
+  function renderWalletBalances(data) {
+    const bal = data.balances;
+    const grid = $("wallet-balances-grid");
+    if (!grid || !bal) return;
+
+    const totalEur = Number(bal.combined_total_eur || 0);
+    const totalEl = $("wallet-combined-eur");
+    totalEl.textContent = totalEur > 0 && totalEur < 0.01 ? fmtEur(totalEur, 4) : fmtEur(totalEur, 2);
+
+    const btnRefresh = $("btn-refresh-balances");
+    if (btnRefresh) {
+      btnRefresh.disabled = Boolean(bal.fetching);
+      btnRefresh.textContent = bal.fetching ? "Prüfe Live…" : "Guthaben aktualisieren";
+    }
+
+    const bothConfigured = Boolean(bal.btc?.configured && bal.eth?.configured);
+    const btnQuickGen = $("btn-quick-gen-wallets");
+    if (btnQuickGen) {
+      btnQuickGen.style.display = bothConfigured ? "none" : "inline-flex";
+    }
+
+    const metaEl = $("wallet-balance-meta");
+    if (bal.updated_at > 0) {
+      const dt = new Date(bal.updated_at * 1000).toLocaleTimeString("de-DE");
+      metaEl.textContent = `Live synchronisiert um ${dt} · BTC-Kurs: ${fmtEur(bal.btc?.price_eur || 0, 0)} · ETH-Kurs: ${fmtEur(bal.eth?.price_eur || 0, 0)}`;
+    } else if (!bal.btc?.configured && !bal.eth?.configured) {
+      metaEl.textContent = "Noch keine BTC- oder ETH-Wallet hinterlegt – klicke rechts auf „BTC & ETH Wallets erstellen“.";
+    } else {
+      metaEl.textContent = "Rufe Live-Blockchain- & Pool-Guthaben ab…";
+    }
+
+    const activeMode = (data.config?.payout_mode || "btc").toLowerCase();
+    const entries = [
+      { key: "btc", sym: "BTC", title: "Bitcoin (SegWit)", decimals: 8, info: bal.btc },
+      { key: "eth", sym: "ETH", title: "Ethereum (Mainnet)", decimals: 6, info: bal.eth },
+    ];
+
+    grid.innerHTML = "";
+    for (const item of entries) {
+      const w = item.info || {};
+      const isTarget = activeMode === item.key;
+      const card = document.createElement("div");
+      card.className = `wallet-card ${isTarget ? "wallet-active-payout" : ""}`;
+
+      if (!w.configured) {
+        card.innerHTML = `
+          <div class="wallet-head">
+            <div class="wallet-title">
+              <span class="coin-symbol">${item.sym}</span>
+              <span>${item.title}</span>
+              ${isTarget ? '<span class="device-tag" style="color:var(--accent-primary);">Aktives Ziel</span>' : ""}
+            </div>
+            <span class="wallet-eur-total text-muted">0,00 €</span>
+          </div>
+          <div class="panel-desc">Keine gültige ${item.sym}-Adresse hinterlegt. Erstelle lokal neue Wallets oder trage deine Adresse unter „BTC/ETH Auszahlung“ ein.</div>
+        `;
+        grid.appendChild(card);
+        continue;
+      }
+
+      const onchainStr = `${Number(w.onchain || 0).toFixed(item.decimals).replace(".", ",")} ${item.sym}`;
+      const pendingVal = Number(w.pending || 0);
+      const pendingStr = pendingVal !== 0
+        ? `Unbestätigt: ${pendingVal > 0 ? "+" : ""}${pendingVal.toFixed(item.decimals).replace(".", ",")} ${item.sym}`
+        : (item.key === "btc" ? `${w.tx_count || 0} On-Chain TXs` : "Mainnet verifiziert ✓");
+
+      const unpaidStr = `${Number(w.pool_unpaid || 0).toFixed(item.decimals).replace(".", ",")} ${item.sym}`;
+      const threshStr = `${Number(w.pool_threshold || 0).toFixed(item.key === "btc" ? 5 : 4).replace(".", ",")} ${item.sym}`;
+      const prog = Math.max(0, Math.min(100, Number(w.pool_progress_pct || 0)));
+      const eurVal = Number(w.total_eur || 0);
+      const eurDisp = eurVal > 0 && eurVal < 0.01 ? fmtEur(eurVal, 4) : fmtEur(eurVal, 2);
+      const safeAddr = String(w.address || "");
+
+      card.innerHTML = `
+        <div class="wallet-head">
+          <div class="wallet-title">
+            <span class="coin-symbol">${item.sym}</span>
+            <span>${item.title}</span>
+            ${isTarget ? '<span class="device-tag" style="color:var(--accent-primary);">Aktives Ziel</span>' : ""}
+          </div>
+          <span class="wallet-eur-total ${eurVal > 0 ? "val-positive" : ""}">${eurDisp}</span>
+        </div>
+
+        <div class="wallet-addr-row">
+          <span class="wallet-addr-text" title="${safeAddr}">${safeAddr}</span>
+          <div class="wallet-links">
+            <button type="button" class="btn-mini" data-copy-addr="${safeAddr}">Kopieren</button>
+            ${w.explorer_url ? `<a class="wallet-link" href="${w.explorer_url}" target="_blank" rel="noopener noreferrer">Blockchain ↗</a>` : ""}
+            ${w.pool_dashboard_url ? `<a class="wallet-link" href="${w.pool_dashboard_url}" target="_blank" rel="noopener noreferrer">Pool ↗</a>` : ""}
+          </div>
+        </div>
+
+        <div class="wallet-stats-row">
+          <div class="wallet-stat-box">
+            <div class="wallet-stat-label">Wallet-Guthaben (On-Chain)</div>
+            <div class="wallet-stat-val">${onchainStr}</div>
+            <div class="wallet-stat-sub">${pendingStr}</div>
+          </div>
+          <div class="wallet-stat-box">
+            <div class="wallet-stat-label">Pool-Guthaben (Live-Mining)</div>
+            <div class="wallet-stat-val">${unpaidStr}</div>
+            <div class="wallet-stat-sub">Auszahlung ab ${threshStr} (${fmtNum(prog, 1)} %)</div>
+          </div>
+        </div>
+
+        <div class="bar-track" title="Fortschritt bis zur automatischen Pool-Auszahlung (${fmtNum(prog, 1)} %)">
+          <div class="bar-fill" style="width:${prog}%"></div>
+        </div>
+      `;
+      grid.appendChild(card);
+    }
+  }
+
   function renderAll(data) {
     latestData = data;
     renderHeaderAndKpis(data);
+    renderWalletBalances(data);
     renderQuickControls(data);
     renderCoinTable(data);
     renderHardware(data);
@@ -541,6 +655,37 @@
         showToast(`Neue BTC & ETH Wallets erstellt! Private Keys gesichert in: ${pathInfo}`);
       } catch (err) {
         showToast(`Fehler: ${err.message}`);
+      }
+    });
+
+    $("btn-quick-gen-wallets").addEventListener("click", () => {
+      $("btn-generate-wallets").click();
+    });
+
+    $("btn-refresh-balances").addEventListener("click", async () => {
+      const btn = $("btn-refresh-balances");
+      btn.disabled = true;
+      btn.textContent = "Prüfe Live…";
+      try {
+        const data = await apiRequest("/api/refresh-balances", "POST", {});
+        renderAll(data);
+        showToast("BTC- & ETH-Guthaben live von Blockchain & Pool abgerufen.");
+      } catch (err) {
+        showToast(`Fehler: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    $("wallet-balances-grid").addEventListener("click", async (ev) => {
+      const copyBtn = ev.target.closest("[data-copy-addr]");
+      if (!copyBtn) return;
+      const addr = copyBtn.dataset.copyAddr || "";
+      try {
+        await navigator.clipboard.writeText(addr);
+        showToast("Wallet-Adresse in die Zwischenablage kopiert.");
+      } catch {
+        showToast(addr);
       }
     });
 

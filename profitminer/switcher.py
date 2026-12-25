@@ -7,6 +7,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from .balances import WalletBalanceProvider
 from .benchmarks import COINS, GPU_PROFILES
 from .hardware import HardwareSnapshot, collect_hardware_snapshot
 from .miners import ActiveMinerStatus, MinerProcessManager, discover_installed_miners, resolve_payout_target
@@ -185,11 +186,13 @@ class ProfitMiningController:
         telemetry_db: TelemetryDB,
         market_provider: Optional[MarketDataProvider] = None,
         miner_manager: Optional[MinerProcessManager] = None,
+        balance_provider: Optional[WalletBalanceProvider] = None,
     ) -> None:
         self.config_store = config_store
         self.telemetry_db = telemetry_db
         self.market_provider = market_provider or MarketDataProvider()
         self.miner_manager = miner_manager or MinerProcessManager()
+        self.balance_provider = balance_provider or WalletBalanceProvider()
 
         self._lock = threading.RLock()
         self._stop_event = threading.Event()
@@ -210,6 +213,20 @@ class ProfitMiningController:
         self._wallet_backup_dir: Optional[Any] = None
 
         self.refresh_state(force_market=False)
+
+    def refresh_balances(self) -> Dict[str, Any]:
+        """Force an immediate synchronous live check of BTC & ETH wallet and pool balances."""
+        cfg = self.config_store.get()
+        self.balance_provider.get_balances(
+            btc_wallet=str(cfg.get("btc_wallet", "")),
+            eth_wallet=str(cfg.get("eth_wallet", "")),
+            payout_provider=str(cfg.get("payout_provider", "unmineable")),
+            btc_price_eur=self.market_provider.btc_price_eur,
+            eth_price_eur=self.market_provider.eth_price_eur,
+            force_refresh=True,
+            blocking=True,
+        )
+        return self.get_dashboard_payload()
 
     def generate_local_wallets(self, default_payout: str = "btc") -> Dict[str, Any]:
         """Generate fresh BTC & ETH wallets locally; private keys stay in chmod-600 backup file."""
@@ -501,6 +518,15 @@ class ProfitMiningController:
             best_coin = self._ranked[0].to_dict() if self._ranked else None
             focus_sym = active.symbol if active else (self._ranked[0].symbol if self._ranked else "RVN")
             p_pool, _p_user, p_label, p_valid, p_err = resolve_payout_target(coin_symbol=focus_sym, config=cfg)
+            balances = self.balance_provider.get_balances(
+                btc_wallet=str(cfg.get("btc_wallet", "")),
+                eth_wallet=str(cfg.get("eth_wallet", "")),
+                payout_provider=str(cfg.get("payout_provider", "unmineable")),
+                btc_price_eur=self.market_provider.btc_price_eur,
+                eth_price_eur=self.market_provider.eth_price_eur,
+                force_refresh=False,
+                blocking=False,
+            )
             return {
                 "enabled": self._enabled,
                 "state": self._state,
@@ -514,6 +540,7 @@ class ProfitMiningController:
                     "wallet_valid": p_valid,
                     "error": p_err,
                 },
+                "balances": balances,
                 "last_eval_ts": self._last_eval_ts,
                 "active_coin": active.to_dict() if active else None,
                 "best_coin": best_coin,

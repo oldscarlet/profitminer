@@ -77,6 +77,20 @@
       </article>
     </section>
 
+    <section class="panel wallet-live-panel" aria-label="Live Wallet-Guthaben">
+      <div class="panel-header" style="margin-bottom: 12px;">
+        <div>
+          <h2>Live Wallet- &amp; Pool-Guthaben · <span id="wallet-combined-eur" class="mono val-positive">0,00 €</span></h2>
+          <p class="panel-desc" id="wallet-balance-meta">Echtzeit-Abfrage von Bitcoin-Blockchain (mempool.space), Ethereum-RPC &amp; Mining-Pool.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button id="btn-quick-gen-wallets" class="btn btn-secondary" type="button" style="display:none;">BTC &amp; ETH Wallets erstellen</button>
+          <button id="btn-refresh-balances" class="btn btn-secondary" type="button">Guthaben aktualisieren</button>
+        </div>
+      </div>
+      <div id="wallet-balances-grid" class="two-col-grid"></div>
+    </section>
+
     <nav class="tab-bar" role="tablist" aria-label="Ansichten">
       <button id="tab-btn-overview" class="tab-btn active" role="tab" aria-selected="true" data-tab="overview" type="button">
         Multi-Coin Übersicht &amp; Hardware

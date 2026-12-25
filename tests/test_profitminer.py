@@ -386,6 +386,32 @@ class OfflineMarketProvider(MarketDataProvider):
         return self._build_fallback_market(), 0.92, "fallback", ""
 
 
+class OfflineBalanceProvider:
+    """Deterministic offline wallet balance provider for fast integration tests."""
+
+    def get_balances(
+        self,
+        *,
+        btc_wallet: str,
+        eth_wallet: str,
+        payout_provider: str = "unmineable",
+        btc_price_eur: float = 80000.0,
+        eth_price_eur: float = 3000.0,
+        force_refresh: bool = False,
+        blocking: bool = False,
+    ):
+        from profitminer.balances import WalletBalanceProvider
+
+        payload = WalletBalanceProvider._empty_payload(btc_wallet, eth_wallet, btc_price_eur, eth_price_eur)
+        if payload["btc"]["configured"]:
+            payload["btc"].update({"onchain": 0.001, "pool_unpaid": 0.00025, "total": 0.00125, "status": "live"})
+        if payload["eth"]["configured"]:
+            payload["eth"].update({"onchain": 0.05, "pool_unpaid": 0.01, "total": 0.06, "status": "live"})
+        WalletBalanceProvider._recompute_eur(payload, btc_price_eur, eth_price_eur)
+        payload["updated_at"] = 1700000000.0
+        return payload
+
+
 class ApiIntegrationTests(unittest.TestCase):
     def test_http_api_lifecycle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -401,6 +427,7 @@ class ApiIntegrationTests(unittest.TestCase):
                 config_store=cfg_store,
                 telemetry_db=db,
                 market_provider=OfflineMarketProvider(),
+                balance_provider=OfflineBalanceProvider(),  # type: ignore[arg-type]
             )
             server = create_server(ctrl, host="127.0.0.1", port=0)
             port = server.server_address[1]
@@ -414,6 +441,7 @@ class ApiIntegrationTests(unittest.TestCase):
                 self.assertEqual(status["state"], "STOPPED")
                 self.assertEqual(status["config"]["electricity_eur_per_kwh"], 0.0)
                 self.assertEqual(len(status["coins"]), 15)
+                self.assertIn("balances", status)
 
                 # POST start => RUNNING on #1 coin
                 req = urllib.request.Request(f"{base}/api/start", data=b"{}", method="POST")
@@ -458,12 +486,21 @@ class ApiIntegrationTests(unittest.TestCase):
                 self.assertTrue(backup_path.is_file())
                 self.assertEqual(backup_path.stat().st_mode & 0o777, 0o600)
 
+                # POST refresh-balances => returns live computed BTC + ETH balances and combined EUR total
+                req_bal = urllib.request.Request(f"{base}/api/refresh-balances", data=b"{}", method="POST")
+                with urllib.request.urlopen(req_bal, timeout=3) as resp:
+                    bal_resp = json.loads(resp.read().decode("utf-8"))
+                self.assertTrue(bal_resp["balances"]["btc"]["configured"])
+                self.assertTrue(bal_resp["balances"]["eth"]["configured"])
+                self.assertGreater(bal_resp["balances"]["combined_total_eur"], 200.0)
+
                 # GET HTML index page
                 with urllib.request.urlopen(f"{base}/", timeout=3) as resp:
                     html = resp.read().decode("utf-8")
                 self.assertIn("ProfitMiner", html)
                 self.assertIn("btn-install-all-miners", html)
                 self.assertIn("btn-generate-wallets", html)
+                self.assertIn("wallet-balances-grid", html)
             finally:
                 server.shutdown()
                 server.server_close()

@@ -118,6 +118,10 @@ def create_server(
                 payload = controller.generate_local_wallets(default_payout=payout)
                 self._send_json(payload)
                 return
+            if path == "/api/refresh-balances":
+                payload = controller.refresh_balances()
+                self._send_json(payload)
+                return
             if path == "/api/refresh":
                 force = bool(body.get("force_market", True))
                 controller.evaluate_cycle(force_market=force) if controller.get_dashboard_payload()["enabled"] else controller.refresh_state(force_market=force)

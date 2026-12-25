@@ -80,6 +80,8 @@ class MarketDataProvider:
         self._lock = threading.RLock()
         self._last_fetch: float = 0.0
         self._eur_per_usd: float = DEFAULT_EUR_PER_USD
+        self._btc_price_eur: float = 82000.0
+        self._eth_price_eur: float = 2850.0
         self._coins: Dict[str, MarketCoinData] = self._build_fallback_market()
         self._last_status: str = "fallback"
         self._last_error: str = ""
@@ -90,11 +92,23 @@ class MarketDataProvider:
             return self._eur_per_usd
 
     @property
+    def btc_price_eur(self) -> float:
+        with self._lock:
+            return self._btc_price_eur
+
+    @property
+    def eth_price_eur(self) -> float:
+        with self._lock:
+            return self._eth_price_eur
+
+    @property
     def status_summary(self) -> Dict[str, Any]:
         with self._lock:
             return {
                 "source": self._last_status,
                 "eur_per_usd": round(self._eur_per_usd, 4),
+                "btc_price_eur": round(self._btc_price_eur, 2),
+                "eth_price_eur": round(self._eth_price_eur, 2),
                 "last_fetch": self._last_fetch,
                 "last_error": self._last_error,
             }
@@ -145,15 +159,22 @@ class MarketDataProvider:
         prices_eur: Dict[str, float] = {}
         eur_per_usd = self._eur_per_usd
 
-        # 1. CoinGecko spot prices (EUR + USD)
-        cg_ids = ",".join(sorted({spec.coingecko_id for spec in COINS.values()} | {"bitcoin"}))
+        # 1. CoinGecko spot prices (EUR + USD, including BTC & ETH for wallet balance valuation)
+        cg_ids = ",".join(sorted({spec.coingecko_id for spec in COINS.values()} | {"bitcoin", "ethereum"}))
         cg_url = f"https://api.coingecko.com/api/v3/simple/price?ids={cg_ids}&vs_currencies=usd,eur"
         try:
             cg_data = self._http_get_json(cg_url)
             if isinstance(cg_data, dict):
                 btc = cg_data.get("bitcoin", {})
+                if btc.get("eur"):
+                    with self._lock:
+                        self._btc_price_eur = float(btc["eur"])
                 if btc.get("usd") and btc.get("eur"):
                     eur_per_usd = float(btc["eur"]) / float(btc["usd"])
+                eth = cg_data.get("ethereum", {})
+                if eth.get("eur"):
+                    with self._lock:
+                        self._eth_price_eur = float(eth["eur"])
                 for symbol, spec in COINS.items():
                     entry = cg_data.get(spec.coingecko_id, {})
                     if entry.get("usd"):
