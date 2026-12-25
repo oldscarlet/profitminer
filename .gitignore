@@ -3,4 +3,6 @@ __pycache__/
 data/
 bin/
 config.json
+*GEHEIM*
+wallets_*.json
 .pytest_cache/

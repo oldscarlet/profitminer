@@ -207,8 +207,34 @@ class ProfitMiningController:
         self._installed_miners: Dict[str, Optional[str]] = {}
         self._active_coin_prof: Optional[CoinProfitability] = None
         self._installing_miners: bool = False
+        self._wallet_backup_dir: Optional[Any] = None
 
         self.refresh_state(force_market=False)
+
+    def generate_local_wallets(self, default_payout: str = "btc") -> Dict[str, Any]:
+        """Generate fresh BTC & ETH wallets locally; private keys stay in chmod-600 backup file."""
+        from pathlib import Path
+        from .walletgen import create_and_configure_local_wallets
+
+        bdir = Path(self._wallet_backup_dir) if self._wallet_backup_dir else None
+        wallets, backup_file = create_and_configure_local_wallets(
+            config_path=self.config_store.path,
+            backup_dir=bdir,
+            default_payout=default_payout,
+        )
+        self.config_store.load()
+        msg = (
+            f"Neue BTC- & ETH-Wallets lokal erstellt. Geheimes Schlüssel-Backup gespeichert unter: {backup_file}"
+        )
+        self.miner_manager.append_log(f"[WALLET] {msg}")
+        self.telemetry_db.record_event("info", "wallet", msg)
+        if self._enabled:
+            self.evaluate_cycle(force_market=False)
+        else:
+            self.refresh_state(force_market=False)
+        payload = self.get_dashboard_payload()
+        payload["wallet_backup_path"] = str(backup_file)
+        return payload
 
     def install_miners_async(self, target: str = "all") -> Dict[str, Any]:
         """Run scripts/install_miners.sh asynchronously on the local host and stream output to logs."""

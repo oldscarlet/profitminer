@@ -113,6 +113,11 @@ def create_server(
                 except (ValueError, FileNotFoundError) as exc:
                     self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
                 return
+            if path == "/api/generate-wallets":
+                payout = str(body.get("payout_mode", "btc"))
+                payload = controller.generate_local_wallets(default_payout=payout)
+                self._send_json(payload)
+                return
             if path == "/api/refresh":
                 force = bool(body.get("force_market", True))
                 controller.evaluate_cycle(force_market=force) if controller.get_dashboard_payload()["enabled"] else controller.refresh_state(force_market=force)

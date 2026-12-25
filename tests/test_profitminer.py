@@ -440,15 +440,54 @@ class ApiIntegrationTests(unittest.TestCase):
                     urllib.request.urlopen(req_bad, timeout=3)
                 self.assertEqual(ctx.exception.code, 400)
 
+                # POST generate-wallets => creates valid BTC & ETH addresses, never exposes private keys over HTTP
+                ctrl._wallet_backup_dir = Path(tmp) / "wallet_backups"
+                req_wal = urllib.request.Request(
+                    f"{base}/api/generate-wallets",
+                    data=json.dumps({"payout_mode": "btc"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req_wal, timeout=3) as resp:
+                    raw_wal_resp = resp.read().decode("utf-8")
+                    wal_data = json.loads(raw_wal_resp)
+                self.assertTrue(is_valid_btc_address(wal_data["config"]["btc_wallet"]))
+                self.assertTrue(is_valid_eth_address(wal_data["config"]["eth_wallet"]))
+                self.assertNotIn("private_key", raw_wal_resp)
+                backup_path = Path(wal_data["wallet_backup_path"])
+                self.assertTrue(backup_path.is_file())
+                self.assertEqual(backup_path.stat().st_mode & 0o777, 0o600)
+
                 # GET HTML index page
                 with urllib.request.urlopen(f"{base}/", timeout=3) as resp:
                     html = resp.read().decode("utf-8")
                 self.assertIn("ProfitMiner", html)
                 self.assertIn("btn-install-all-miners", html)
+                self.assertIn("btn-generate-wallets", html)
             finally:
                 server.shutdown()
                 server.server_close()
                 ctrl.shutdown()
+
+
+class WalletGeneratorTests(unittest.TestCase):
+    def test_official_btc_and_eth_cryptographic_vectors(self) -> None:
+        from profitminer.walletgen import derive_btc_wallet, derive_eth_wallet, keccak256, ripemd160
+
+        self.assertEqual(ripemd160(b"").hex(), "9c1185a5c5e9fc54612808977ee8f548b2258d31")
+        self.assertEqual(ripemd160(b"abc").hex(), "8eb208f7e05d987a9b044a8e98c6b087f15a0bfc")
+        self.assertEqual(
+            keccak256(b"").hex(),
+            "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470",
+        )
+
+        priv_one = (1).to_bytes(32, "big")
+        btc = derive_btc_wallet(priv_one)
+        self.assertEqual(btc["address"], "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4")
+        self.assertEqual(btc["private_key_wif"], "KwDiBf89QgGbjEhKnhXJuH7LrciVrZi3qYjgd9M7rFU73sVHnoWn")
+
+        eth = derive_eth_wallet(priv_one)
+        self.assertEqual(eth["address"], "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf")
 
 
 if __name__ == "__main__":

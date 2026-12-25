@@ -531,6 +531,19 @@
       }
     });
 
+    $("btn-generate-wallets").addEventListener("click", async () => {
+      const mode = $("cfg-payout-mode").value === "eth" ? "eth" : "btc";
+      try {
+        const data = await apiRequest("/api/generate-wallets", "POST", { payout_mode: mode });
+        configFormDirty = false;
+        renderAll(data);
+        const pathInfo = data.wallet_backup_path || "~/.profitminer-wallets/";
+        showToast(`Neue BTC & ETH Wallets erstellt! Private Keys gesichert in: ${pathInfo}`);
+      } catch (err) {
+        showToast(`Fehler: ${err.message}`);
+      }
+    });
+
     $("miners-grid").addEventListener("click", async (ev) => {
       const btn = ev.target.closest("[data-install-miner]");
       if (!btn) return;

@@ -22,7 +22,7 @@ echo "============================================================"
 # 1. Systempakete & Laufzeitbibliotheken installieren (Debian/Ubuntu/Crostini)
 if command -v apt-get >/dev/null 2>&1; then
   echo ""
-  echo "[1/5] Prüfe & installiere benötigte Linux-Systempakete ..."
+  echo "[1/6] Prüfe & installiere benötigte Linux-Systempakete ..."
   sudo apt-get update -y || true
   sudo apt-get install -y \
     git curl python3 ca-certificates \
@@ -31,22 +31,41 @@ fi
 
 # 2. Alle 5 Miner-Engines herunterladen & einrichten
 echo ""
-echo "[2/5] Installiere alle 5 Miner-Engines (xmrig, lolMiner, rigel, SRBMiner-MULTI, gminer) ..."
-chmod +x "$SCRIPT_DIR/start.sh" "$SCRIPT_DIR/scripts/install_miners.sh"
+echo "[2/6] Installiere alle 5 Miner-Engines (xmrig, lolMiner, rigel, SRBMiner-MULTI, gminer) ..."
+chmod +x "$SCRIPT_DIR/start.sh" "$SCRIPT_DIR/scripts/install_miners.sh" "$SCRIPT_DIR/scripts/create_wallets.sh"
 "$SCRIPT_DIR/scripts/install_miners.sh" all || echo "   Hinweis: Einzelne Engines konnten nicht geladen werden, fahre fort."
 
-# 3. Linux HugePages für maximale CPU-RandomX-Performance (falls vom Kernel erlaubt)
+# 3. Lokale BTC- & ETH-Wallets erstellen & in config.json eintragen (falls noch leer)
 echo ""
-echo "[3/5] Konfiguriere HugePages für maximale RandomX-Performance ..."
+echo "[3/6] Prüfe BTC- & ETH-Wallet-Konfiguration ..."
+NEEDS_WALLETS="$(python3 -c '
+import json, pathlib
+p = pathlib.Path("config.json")
+if not p.exists():
+    print("yes")
+else:
+    d = json.loads(p.read_text())
+    print("no" if (d.get("btc_wallet") and d.get("eth_wallet")) else "yes")
+' 2>/dev/null || echo "yes")"
+
+if [[ "$NEEDS_WALLETS" == "yes" ]]; then
+  python3 -m profitminer.walletgen --config "$SCRIPT_DIR/config.json"
+else
+  echo "   BTC- & ETH-Wallets bereits in config.json hinterlegt."
+fi
+
+# 4. Linux HugePages für maximale CPU-RandomX-Performance (falls vom Kernel erlaubt)
+echo ""
+echo "[4/6] Konfiguriere HugePages für maximale RandomX-Performance ..."
 if sudo sysctl -w vm.nr_hugepages=1280 >/dev/null 2>&1; then
   echo "   HugePages aktiviert (vm.nr_hugepages=1280)."
 else
   echo "   Hinweis: Container-Kernel (z. B. Chromebook) verwaltet HugePages automatisch – übersprungen."
 fi
 
-# 4. Desktop- / Chromebook-App-Starter & Icon einrichten
+# 5. Desktop- / Chromebook-App-Starter & Icon einrichten
 echo ""
-echo "[4/5] Erstelle App-Starter im Linux- / Chromebook-Menü ..."
+echo "[5/6] Erstelle App-Starter im Linux- / Chromebook-Menü ..."
 ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
 APP_DIR="$HOME/.local/share/applications"
 mkdir -p "$ICON_DIR" "$APP_DIR"
@@ -73,9 +92,9 @@ EOF
 chmod +x "$APP_DIR/profitminer.desktop"
 echo "   App-Starter angelegt: $APP_DIR/profitminer.desktop"
 
-# 5. systemd User-Service vorbereiten (optional)
+# 6. systemd User-Service vorbereiten (optional)
 echo ""
-echo "[5/5] Richte systemd User-Service ein ..."
+echo "[6/6] Richte systemd User-Service ein ..."
 SYSTEMD_DIR="$HOME/.config/systemd/user"
 mkdir -p "$SYSTEMD_DIR"
 cat > "$SYSTEMD_DIR/profitminer.service" <<EOF
