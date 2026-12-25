@@ -6,6 +6,7 @@ import json
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -428,10 +429,22 @@ class ApiIntegrationTests(unittest.TestCase):
                 self.assertEqual(rotated["state"], "RUNNING")
                 self.assertNotEqual(rotated["active_coin"]["symbol"], first_coin)
 
+                # POST install-miners with invalid target => HTTP 400
+                req_bad = urllib.request.Request(
+                    f"{base}/api/install-miners",
+                    data=json.dumps({"target": "invalid;cmd"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req_bad, timeout=3)
+                self.assertEqual(ctx.exception.code, 400)
+
                 # GET HTML index page
                 with urllib.request.urlopen(f"{base}/", timeout=3) as resp:
                     html = resp.read().decode("utf-8")
                 self.assertIn("ProfitMiner", html)
+                self.assertIn("btn-install-all-miners", html)
             finally:
                 server.shutdown()
                 server.server_close()

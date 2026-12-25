@@ -206,8 +206,69 @@ class ProfitMiningController:
         self._ranked: List[CoinProfitability] = []
         self._installed_miners: Dict[str, Optional[str]] = {}
         self._active_coin_prof: Optional[CoinProfitability] = None
+        self._installing_miners: bool = False
 
         self.refresh_state(force_market=False)
+
+    def install_miners_async(self, target: str = "all") -> Dict[str, Any]:
+        """Run scripts/install_miners.sh asynchronously on the local host and stream output to logs."""
+        import subprocess
+        from pathlib import Path
+
+        allowed = {
+            "all": "all",
+            "xmrig": "xmrig",
+            "lolminer": "lolminer",
+            "rigel": "rigel",
+            "srbminer": "srbminer",
+            "srbminer-multi": "srbminer",
+            "gminer": "gminer",
+        }
+        clean_target = allowed.get(target.strip().lower(), "")
+        if not clean_target:
+            raise ValueError(f"Unbekanntes Miner-Ziel: {target}")
+
+        script_path = Path(__file__).resolve().parent.parent / "scripts" / "install_miners.sh"
+        if not script_path.is_file():
+            raise FileNotFoundError(f"Installer-Skript nicht gefunden: {script_path}")
+
+        with self._lock:
+            if self._installing_miners:
+                return self.get_dashboard_payload()
+            self._installing_miners = True
+
+        self.miner_manager.append_log(f"[SETUP] Starte Miner-Installation ({clean_target})...")
+        self.telemetry_db.record_event("info", "setup", f"Miner-Installation gestartet ({clean_target}).")
+
+        def _worker() -> None:
+            rc = 1
+            try:
+                proc = subprocess.Popen(
+                    ["bash", str(script_path), clean_target],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    bufsize=1,
+                )
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    stripped = line.strip()
+                    if stripped:
+                        self.miner_manager.append_log(f"[SETUP] {stripped[:280]}")
+                rc = proc.wait()
+            except OSError as exc:
+                self.miner_manager.append_log(f"[SETUP] Fehler: {exc}")
+            finally:
+                with self._lock:
+                    self._installing_miners = False
+                self.refresh_state(force_market=False)
+                if rc == 0:
+                    self.telemetry_db.record_event("info", "setup", f"Miner-Installation ({clean_target}) abgeschlossen.")
+                else:
+                    self.telemetry_db.record_event("warn", "setup", f"Miner-Installation ({clean_target}) beendet (Code {rc}).")
+
+        threading.Thread(target=_worker, daemon=True, name="miner-installer").start()
+        return self.get_dashboard_payload()
 
     def start_background_loop(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -446,6 +507,7 @@ class ProfitMiningController:
                 "hardware": hw_dict,
                 "market": self.market_provider.status_summary,
                 "installed_miners": dict(self._installed_miners),
+                "installing_miners": self._installing_miners,
                 "coins": [c.to_dict() for c in self._ranked],
                 "gpu_profiles": [
                     {"id": p.id, "name": p.name, "vendor": p.vendor, "vram_gb": p.vram_gb}

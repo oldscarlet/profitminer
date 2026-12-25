@@ -105,6 +105,14 @@ def create_server(
                 payload = controller.rotate_next_coin()
                 self._send_json(payload)
                 return
+            if path == "/api/install-miners":
+                target = str(body.get("target", "all"))
+                try:
+                    payload = controller.install_miners_async(target=target)
+                    self._send_json(payload)
+                except (ValueError, FileNotFoundError) as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                return
             if path == "/api/refresh":
                 force = bool(body.get("force_market", True))
                 controller.evaluate_cycle(force_market=force) if controller.get_dashboard_payload()["enabled"] else controller.refresh_state(force_market=force)

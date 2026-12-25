@@ -390,15 +390,23 @@
   function renderMinersAndConsole(data) {
     const grid = $("miners-grid");
     grid.innerHTML = "";
+    const installing = Boolean(data.installing_miners);
+    const btnAll = $("btn-install-all-miners");
+    if (btnAll) {
+      btnAll.disabled = installing;
+      btnAll.textContent = installing ? "Installation läuft…" : "Alle 5 Miner installieren";
+    }
+
     for (const [name, binPath] of Object.entries(data.installed_miners || {})) {
       const card = document.createElement("div");
       card.className = "miner-card";
       card.innerHTML = `
         <div class="miner-name">${name}</div>
         <div class="miner-status ${binPath ? "val-positive" : "val-warning"}">
-          ${binPath ? "Installiert" : "Nicht installiert"}
+          ${binPath ? "Installiert ✓" : (installing ? "Wird geladen…" : "Nicht installiert")}
         </div>
-        <div class="miner-path">${binPath || "Mit install_miners.sh nachrüsten"}</div>
+        <div class="miner-path">${binPath || ""}</div>
+        ${!binPath ? `<button type="button" class="btn-mini" style="margin-top:8px;" data-install-miner="${name}" ${installing ? "disabled" : ""}>Installieren</button>` : ""}
       `;
       grid.appendChild(card);
     }
@@ -508,6 +516,29 @@
         const data = await apiRequest("/api/refresh", "POST", { force_market: true });
         renderAll(data);
         showToast("Live-Kurse & Rangliste aktualisiert.");
+      } catch (err) {
+        showToast(`Fehler: ${err.message}`);
+      }
+    });
+
+    $("btn-install-all-miners").addEventListener("click", async () => {
+      try {
+        const data = await apiRequest("/api/install-miners", "POST", { target: "all" });
+        renderAll(data);
+        showToast("Installation aller 5 Miner gestartet (siehe Live-Konsole).");
+      } catch (err) {
+        showToast(`Fehler: ${err.message}`);
+      }
+    });
+
+    $("miners-grid").addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("[data-install-miner]");
+      if (!btn) return;
+      const target = btn.dataset.installMiner;
+      try {
+        const data = await apiRequest("/api/install-miners", "POST", { target });
+        renderAll(data);
+        showToast(`Installation von ${target} gestartet.`);
       } catch (err) {
         showToast(`Fehler: ${err.message}`);
       }
