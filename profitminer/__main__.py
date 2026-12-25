@@ -28,6 +28,35 @@ def is_chromebook_crostini() -> bool:
     )
 
 
+def get_local_ipv4() -> str:
+    """Return the container/LAN IPv4 address (prefers Crostini 100.115.92.x bridge IP)."""
+    candidates: list[str] = []
+    try:
+        proc = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=2, check=False)
+        for token in proc.stdout.split():
+            parts = token.split(".")
+            if len(parts) == 4 and all(p.isdigit() for p in parts) and not token.startswith("127."):
+                candidates.append(token)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    for ip in candidates:
+        if ip.startswith("100.115.92."):
+            return ip
+    if candidates:
+        return candidates[0]
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("100.115.92.1", 80))
+            ip = sock.getsockname()[0]
+            if ip and not ip.startswith("127."):
+                return ip
+    except OSError:
+        pass
+    return "127.0.0.1"
+
+
 def open_browser_tab(url: str) -> bool:
     """Open the dashboard URL in ChromeOS Chrome or desktop Linux browser if available."""
     garcon = shutil.which("garcon-url-handler")
@@ -135,10 +164,10 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, _handle_sig)
 
     if crostini:
-        primary_url = f"http://penguin.linux.test:{args.port}"
+        container_ip = get_local_ipv4()
+        primary_url = f"http://{container_ip}:{args.port}"
         print(f"ProfitMiner {__version__} Web-Dashboard aktiv!")
-        print(f"  -> Chromebook Browser-Link: {primary_url}")
-        print(f"  -> Alternativ:              http://localhost:{args.port}")
+        print(f"  -> Chromebook Direkt-IP: {primary_url}")
     else:
         display_host = "127.0.0.1" if bind_host == "0.0.0.0" else bind_host
         primary_url = f"http://{display_host}:{args.port}"
