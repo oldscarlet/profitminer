@@ -54,6 +54,24 @@ else
   echo "   BTC- & ETH-Wallets bereits in config.json hinterlegt."
 fi
 
+# Max-Shares-Optimierung (Low-Diff Port :13333 + Turbo-Threads) in config.json aktivieren
+python3 -c '
+from pathlib import Path
+from profitminer.storage import ConfigStore
+cs = ConfigStore(Path("config.json"))
+cfg = cs.get()
+updates = {
+    "share_port_mode": "low_diff",
+    "performance_mode": "max_shares",
+    "cpu_threads_pct": 100,
+    "enable_cpu_mining": True,
+}
+if cfg.get("btc_wallet") or cfg.get("eth_wallet"):
+    updates["dry_run"] = False
+cs.update(updates)
+print("   Max-Shares Modus aktiv: Low-Diff Port :13333 + 100 % Turbo-Priorität.")
+' || true
+
 # 4. Linux HugePages für maximale CPU-RandomX-Performance (falls vom Kernel erlaubt)
 echo ""
 echo "[4/6] Konfiguriere HugePages für maximale RandomX-Performance ..."

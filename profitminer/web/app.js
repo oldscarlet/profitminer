@@ -121,6 +121,26 @@
 
     const focusCoin = data.active_coin || data.best_coin;
     const isRunning = data.state === "RUNNING" && data.active_coin;
+    const m = data.miner || {};
+
+    const sessionShares = Number(m.total_session_shares ?? m.accepted_shares ?? 0);
+    const activeShares = Number(m.accepted_shares || 0);
+    const rejShares = Number(m.rejected_shares || 0);
+    const spm = Number(m.shares_per_minute || 0);
+    const diff = Number(m.current_difficulty || 0);
+    const portMode = (data.config.share_port_mode || "low_diff").toLowerCase();
+    const portLabel = portMode === "low_diff" ? "Low-Diff :13333" : (portMode === "ssl_443" ? "SSL :443" : "Port :3333");
+
+    const sharesEl = $("kpi-shares-total");
+    if (sharesEl) {
+      sharesEl.innerHTML = `${sessionShares}<span class="kpi-unit">Shares</span>`;
+      const totalTried = activeShares + rejShares;
+      const accRatio = totalTried > 0 ? `${fmtNum((activeShares / totalTried) * 100, 1)} % OK` : portLabel;
+      const diffPart = diff > 0 ? ` · Diff ${diff.toLocaleString("de-DE")}` : "";
+      $("kpi-shares-rate").textContent = isRunning
+        ? `${fmtNum(spm, 2)} Shares/Min · ${accRatio}${diffPart}`
+        : `Bereit · ${portLabel} · ${(data.config.performance_mode || "max_shares") === "max_shares" ? "Turbo 100%" : "Balanced"}`;
+    }
 
     const netDay = focusCoin ? focusCoin.net_eur_day : 0;
     const netMonth = focusCoin ? focusCoin.net_eur_month : 0;
@@ -139,10 +159,9 @@
     }
 
     if (isRunning) {
-      const m = data.miner;
       const hr = m.live_hashrate_display || data.active_coin.hashrate_display;
       $("kpi-active-coin").textContent = `${data.active_coin.symbol} · ${data.active_coin.algorithm}`;
-      $("kpi-hashrate").textContent = `${fmtNum(hr, 2)} ${data.active_coin.unit_label} · ${m.miner_name} · ${fmtUptime(m.uptime_seconds)} · ${m.accepted_shares} Shares`;
+      $("kpi-hashrate").textContent = `${fmtNum(hr, 2)} ${data.active_coin.unit_label} · ${m.miner_name} · ${fmtUptime(m.uptime_seconds)} · ${activeShares}/${activeShares + rejShares} OK`;
     } else if (data.best_coin) {
       $("kpi-active-coin").textContent = `Top: ${data.best_coin.symbol} (${data.best_coin.algorithm})`;
       $("kpi-hashrate").textContent = `${fmtNum(data.best_coin.hashrate_display, 2)} ${data.best_coin.unit_label} · Engine: ${data.best_coin.recommended_miner}`;
@@ -159,6 +178,10 @@
   }
 
   function renderQuickControls(data) {
+    const portSel = $("quick-share-port");
+    if (portSel && document.activeElement !== portSel) {
+      portSel.value = data.config.share_port_mode || "low_diff";
+    }
     const stratSel = $("select-strategy");
     if (document.activeElement !== stratSel) {
       stratSel.value = data.config.strategy || "max_profit";
@@ -359,6 +382,9 @@
       msgEl.className = `panel-desc ${data.payout.wallet_valid ? "val-positive" : "val-warning"}`;
     }
 
+    $("cfg-share-port-mode").value = c.share_port_mode || "low_diff";
+    $("cfg-performance-mode").value = c.performance_mode || "max_shares";
+    $("cfg-cpu-threads-pct").value = c.cpu_threads_pct ?? 100;
     $("cfg-strategy").value = c.strategy || "max_profit";
     $("cfg-rotation-min").value = c.rotation_interval_minutes || 60;
     $("cfg-margin").value = c.min_switch_margin_pct;
@@ -710,6 +736,15 @@
       );
     });
 
+    const quickPort = $("quick-share-port");
+    if (quickPort) {
+      quickPort.addEventListener("change", (ev) => {
+        const mode = ev.target.value;
+        const label = mode === "low_diff" ? "Low-Diff :13333 (Max. Shares)" : (mode === "ssl_443" ? "SSL/TLS :443" : "Standard :3333");
+        patchConfig({ share_port_mode: mode }, `Share-Modus gewechselt auf ${label}.`);
+      });
+    }
+
     $("select-strategy").addEventListener("change", (ev) => {
       const strat = ev.target.value;
       patchConfig(
@@ -782,6 +817,9 @@
           payout_provider: $("cfg-payout-provider").value,
           btc_wallet: $("cfg-btc-wallet").value.trim(),
           eth_wallet: $("cfg-eth-wallet").value.trim(),
+          share_port_mode: $("cfg-share-port-mode").value,
+          performance_mode: $("cfg-performance-mode").value,
+          cpu_threads_pct: Number($("cfg-cpu-threads-pct").value || 100),
           strategy: $("cfg-strategy").value,
           rotation_interval_minutes: Number($("cfg-rotation-min").value),
           min_switch_margin_pct: Number($("cfg-margin").value),
@@ -797,7 +835,7 @@
           pools,
           pool_fees_pct: poolFees,
         },
-        "Auszahlung & Einstellungen gespeichert."
+        "Max-Shares, Auszahlung & Einstellungen gespeichert."
       );
     });
   }

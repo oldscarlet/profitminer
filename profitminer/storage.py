@@ -23,6 +23,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "payout_provider": "unmineable",  # "unmineable" (BTC/ETH), "2miners" (BTC), "nicehash" (BTC)
     "btc_wallet": "",
     "eth_wallet": "",
+    "share_port_mode": "low_diff",  # "low_diff" (:13333 fast shares), "standard" (:3333), "ssl_443" (TLS :443)
+    "performance_mode": "max_shares",  # "max_shares" (100% turbo + keepalive + no-yield) or "balanced"
+    "cpu_threads_pct": 100,
     "enable_gpu_mining": True,
     "enable_cpu_mining": True,
     "strategy": "max_profit",  # "max_profit" (auto-switch #1) or "rotate" (cycle enabled coins)
@@ -30,7 +33,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "auto_switch": True,
     "pause_when_unprofitable": False,
     "min_net_profit_eur_day": 0.0,
-    "min_switch_margin_pct": 5.0,
+    "min_switch_margin_pct": 8.0,
     "min_dwell_seconds": 300,
     "max_gpu_temp_c": 80,
     "max_cpu_temp_c": 85,
@@ -111,6 +114,7 @@ class ConfigStore:
             "max_cpu_temp_c": (50, 100),
             "refresh_interval_seconds": (15, 3600),
             "manual_gpu_count": (1, 16),
+            "cpu_threads_pct": (25, 100),
         }
         bool_keys = {
             "dry_run",
@@ -139,6 +143,12 @@ class ConfigStore:
             elif key == "payout_provider" and isinstance(value, str):
                 if value.lower() in ("unmineable", "2miners", "nicehash"):
                     cleaned[key] = value.lower()
+            elif key == "share_port_mode" and isinstance(value, str):
+                if value.lower() in ("low_diff", "standard", "ssl_443"):
+                    cleaned[key] = value.lower()
+            elif key == "performance_mode" and isinstance(value, str):
+                if value.lower() in ("max_shares", "balanced"):
+                    cleaned[key] = value.lower()
             elif key in numeric_bounds:
                 low, high = numeric_bounds[key]
                 try:
@@ -150,6 +160,7 @@ class ConfigStore:
                         "max_cpu_temp_c",
                         "refresh_interval_seconds",
                         "manual_gpu_count",
+                        "cpu_threads_pct",
                     ):
                         num = int(round(num))
                     cleaned[key] = max(low, min(high, num))

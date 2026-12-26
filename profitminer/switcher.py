@@ -10,7 +10,14 @@ from typing import Any, Dict, List, Optional
 from .balances import WalletBalanceProvider
 from .benchmarks import COINS, GPU_PROFILES
 from .hardware import HardwareSnapshot, collect_hardware_snapshot
-from .miners import ActiveMinerStatus, MinerProcessManager, discover_installed_miners, resolve_payout_target
+from .miners import (
+    ActiveMinerStatus,
+    MinerProcessManager,
+    build_miner_command,
+    discover_installed_miners,
+    is_coin_supported_for_payout,
+    resolve_payout_target,
+)
 from .profitability import CoinProfitability, MarketDataProvider, rank_coins
 from .storage import ConfigStore, TelemetryDB
 
@@ -63,13 +70,14 @@ def evaluate_switch_decision(
             reason=f"CPU-Überhitzungsschutz aktiv ({hw.cpu.temperature_c:.1f}°C ≥ {cpu_limit:.0f}°C).",
         )
 
-    # 2. Filter eligible coins by enabled device types and status
+    # 2. Filter eligible coins by enabled device types and auto-exchange pool support
     eligible = [
         c
         for c in ranked_coins
         if not c.disabled
         and c.hashrate_display > 0
         and ((c.device_type == "gpu" and enable_gpu) or (c.device_type == "cpu" and enable_cpu))
+        and (dry_run or is_coin_supported_for_payout(c.symbol, config))
     ]
     if not eligible:
         return SwitchDecision(
@@ -410,38 +418,68 @@ class ProfitMiningController:
                 target = decision.target_coin
                 assert target is not None
                 self._active_coin_prof = target
-                need_start = (
-                    not miner_status.running
-                    or miner_status.coin_symbol != target.symbol
-                    or miner_status.miner_name != target.recommended_miner
-                    or miner_status.dry_run != bool(cfg.get("dry_run", True))
-                )
-                if need_start:
-                    try:
-                        resolved_pool, resolved_wallet, _label, _valid, _err = resolve_payout_target(
-                            coin_symbol=target.symbol,
-                            config=cfg,
+                is_dry = bool(cfg.get("dry_run", True))
+                perf_mode = str(cfg.get("performance_mode", "max_shares"))
+                threads_pct = int(cfg.get("cpu_threads_pct", 100))
+                port_mode = str(cfg.get("share_port_mode", "low_diff"))
+                worker = str(cfg.get("worker_name", "linux-rig-01"))
+                bin_path = self._installed_miners.get(target.recommended_miner)
+
+                try:
+                    resolved_pool, resolved_wallet, _label, _valid, _err = resolve_payout_target(
+                        coin_symbol=target.symbol,
+                        config=cfg,
+                    )
+                    if is_dry and not resolved_wallet:
+                        pmode = str(cfg.get("payout_mode", "btc")).upper()
+                        resolved_wallet = (
+                            f"{pmode}:DEMO_{pmode}_WALLET"
+                            if pmode in ("BTC", "ETH")
+                            else f"DEMO_{target.symbol}_WALLET"
                         )
-                        if bool(cfg.get("dry_run", True)) and not resolved_wallet:
-                            pmode = str(cfg.get("payout_mode", "btc")).upper()
-                            resolved_wallet = f"{pmode}:DEMO_{pmode}_WALLET" if pmode in ("BTC", "ETH") else f"DEMO_{target.symbol}_WALLET"
-                        self.miner_manager.start(
+                    expected_cmd = " ".join(
+                        build_miner_command(
                             miner_name=target.recommended_miner,
-                            binary_path=self._installed_miners.get(target.recommended_miner),
+                            binary_path=bin_path or f"./bin/{target.recommended_miner}",
                             coin_symbol=target.symbol,
                             pool_url=resolved_pool,
                             wallet=resolved_wallet,
-                            worker_name=str(cfg.get("worker_name", "linux-rig-01")),
-                            dry_run=bool(cfg.get("dry_run", True)),
+                            worker_name=worker,
+                            performance_mode=perf_mode,
+                            cpu_threads_pct=threads_pct,
+                        )
+                    )
+                    same_process = (
+                        miner_status.running
+                        and miner_status.miner_name == target.recommended_miner
+                        and miner_status.dry_run == is_dry
+                        and miner_status.command_preview == expected_cmd
+                    )
+                    if same_process:
+                        if miner_status.coin_symbol != target.symbol:
+                            self.miner_manager.relabel_coin(target.symbol)
+                            self._last_switch_ts = time.time()
+                    else:
+                        self.miner_manager.start(
+                            miner_name=target.recommended_miner,
+                            binary_path=bin_path,
+                            coin_symbol=target.symbol,
+                            pool_url=resolved_pool,
+                            wallet=resolved_wallet,
+                            worker_name=worker,
+                            dry_run=is_dry,
                             expected_hashrate_display=target.hashrate_display,
+                            performance_mode=perf_mode,
+                            cpu_threads_pct=threads_pct,
+                            share_port_mode=port_mode,
                         )
                         self._last_switch_ts = time.time()
                         self.telemetry_db.record_event("info", "switch", decision.reason)
-                    except (OSError, ValueError) as exc:
-                        self._state = "WAITING_SETUP"
-                        self._status_reason = f"Startfehler: {exc}"
-                        self._active_coin_prof = None
-                        self.telemetry_db.record_event("error", "miner", self._status_reason)
+                except (OSError, ValueError) as exc:
+                    self._state = "WAITING_SETUP"
+                    self._status_reason = f"Startfehler: {exc}"
+                    self._active_coin_prof = None
+                    self.telemetry_db.record_event("error", "miner", self._status_reason)
 
             # Record telemetry snapshot every 30s or on state transition
             now = time.time()
@@ -555,6 +593,12 @@ class ProfitMiningController:
                     "live_hashrate_display": miner.live_hashrate_display,
                     "accepted_shares": miner.accepted_shares,
                     "rejected_shares": miner.rejected_shares,
+                    "total_session_shares": miner.total_session_shares,
+                    "shares_per_minute": miner.shares_per_minute,
+                    "current_difficulty": miner.current_difficulty,
+                    "share_port_mode": str(cfg.get("share_port_mode", "low_diff")),
+                    "performance_mode": str(cfg.get("performance_mode", "max_shares")),
+                    "cpu_threads_pct": int(cfg.get("cpu_threads_pct", 100)),
                     "command_preview": miner.command_preview,
                 },
                 "hardware": hw_dict,

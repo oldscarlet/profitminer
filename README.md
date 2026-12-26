@@ -14,9 +14,13 @@
 - **Zwei Multi-Coin-Strategien:**
   - **Max. Gewinn (Auto-Switch):** Wechselt automatisch auf den aktuell ertragreichsten Coin.
   - **Multi-Coin-Rotation:** Wechselt automatisch im Takt (z. B. alle 60 Min.) reihum durch deine aktivierten Coins.
+- **Max-Shares-Modus (Low-Diff `:13333` & Turbo-Priorität):**
+  - Nutzt automatisch den **Low-Difficulty-Stratum-Port `:13333`** (optional SSL `:443` oder `:3333`), damit CPUs, Laptops und Chromebooks **3–5× häufiger akzeptierte Shares** einreichen.
+  - Startet `xmrig` mit TCP-Keepalive (`-k`), `COIN:WALLET.WORKER`-Format, 1 % Minimal-Dev-Fee, `--huge-pages-jit`, `--randomx-1gb-pages`, `--cpu-priority=3` und `--cpu-no-yield`.
+  - Zeigt **Akzeptierte Shares, Shares/Minute, Annahmequote (%) und Live-Pool-Difficulty** direkt oben im Dashboard.
 - **Automatische Linux-Hardware-Erkennung & Überhitzungsschutz:** Erkennt NVIDIA (`nvidia-smi`), AMD (`rocm-smi`/sysfs) & CPU-Sensoren und pausiert bei Überschreitung des Temperatur-Limits (mit 8 °C Abkühl-Hysterese).
 
-## Schnellstart auf deinem Linux-PC (Live-Modus auf BTC oder ETH)
+## Schnellstart / Update auf Linux & Chromebook (`penguin`)
 
 1. **Archiv auf deinem Linux-PC entpacken:**
    ```bash

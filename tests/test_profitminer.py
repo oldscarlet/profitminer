@@ -346,21 +346,35 @@ class MinerCommandTests(unittest.TestCase):
         eth_addr = "0x742d35Cc6634C0532925a3b844Bc454e4438f44e"
         pool, user, _label, valid, err = resolve_payout_target(
             coin_symbol="CFX",
-            config={"payout_mode": "eth", "eth_wallet": eth_addr},
+            config={"payout_mode": "eth", "eth_wallet": eth_addr, "share_port_mode": "low_diff"},
         )
         self.assertTrue(valid)
         self.assertEqual(err, "")
-        self.assertIn("unmineable.com", pool)
+        self.assertEqual(pool, "stratum+tcp://octopus.unmineable.com:13333")
         self.assertEqual(user, f"ETH:{eth_addr}")
 
         btc_addr = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+        pool_rx, user_rx, _label_rx, valid_rx, _ = resolve_payout_target(
+            coin_symbol="XMR",
+            config={
+                "payout_mode": "btc",
+                "payout_provider": "unmineable",
+                "btc_wallet": btc_addr,
+                "share_port_mode": "low_diff",
+            },
+        )
+        self.assertTrue(valid_rx)
+        self.assertEqual(pool_rx, "stratum+tcp://rx.unmineable.com:13333")
+        self.assertEqual(user_rx, f"BTC:{btc_addr}")
+
+        # KawPow falls back cleanly to 2Miners Auto-BTC when unMineable KawPow is unavailable
         pool_u, user_u, _label_u, valid_u, _ = resolve_payout_target(
             coin_symbol="RVN",
             config={"payout_mode": "btc", "payout_provider": "unmineable", "btc_wallet": btc_addr},
         )
         self.assertTrue(valid_u)
-        self.assertIn("kp.unmineable.com", pool_u)
-        self.assertEqual(user_u, f"BTC:{btc_addr}")
+        self.assertIn("2miners.com", pool_u)
+        self.assertEqual(user_u, btc_addr)
 
         pool_nh, user_nh, _label_nh, valid_nh, _ = resolve_payout_target(
             coin_symbol="ERG",
@@ -377,6 +391,38 @@ class MinerCommandTests(unittest.TestCase):
         self.assertTrue(valid_2m)
         self.assertIn("2miners.com", pool_2m)
         self.assertEqual(user_2m, btc_addr)
+
+    def test_max_shares_xmrig_flags_and_stdout_parser(self) -> None:
+        from profitminer.miners import MinerProcessManager, build_unmineable_url
+
+        self.assertEqual(build_unmineable_url("RandomX", "low_diff"), "stratum+tcp://rx.unmineable.com:13333")
+        self.assertEqual(build_unmineable_url("RandomX", "ssl_443"), "stratum+ssl://rx.unmineable.com:443")
+        self.assertEqual(build_unmineable_url("RandomX", "standard"), "stratum+tcp://rx.unmineable.com:3333")
+
+        btc_addr = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+        cmd = build_miner_command(
+            miner_name="xmrig",
+            binary_path="/usr/local/bin/xmrig",
+            coin_symbol="XMR",
+            pool_url="stratum+ssl://rx.unmineable.com:443",
+            wallet=f"BTC:{btc_addr}",
+            worker_name="penguin01",
+            performance_mode="max_shares",
+            cpu_threads_pct=100,
+        )
+        self.assertIn(f"BTC:{btc_addr}.penguin01", cmd)
+        self.assertIn("-k", cmd)
+        self.assertIn("--tls", cmd)
+        self.assertIn("--cpu-no-yield", cmd)
+        self.assertIn("--cpu-priority=3", cmd)
+        self.assertIn("--cpu-max-threads-hint=100", cmd)
+
+        mgr = MinerProcessManager()
+        mgr._parse_stdout_metrics("[2026-12-26] cpu accepted (7/0) diff 15000 (42 ms)", 1000.0)
+        mgr._parse_stdout_metrics("[2026-12-26] miner speed 10s/60s/15m 2450.0 2400.0 2390.0 H/s", 1000.0)
+        self.assertEqual(mgr._stdout_accepted, 7)
+        self.assertEqual(mgr._stdout_difficulty, 15000)
+        self.assertAlmostEqual(mgr._stdout_hashrate_display, 2.45, places=2)
 
 
 class OfflineMarketProvider(MarketDataProvider):
